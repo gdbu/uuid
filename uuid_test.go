@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-
-	"github.com/hatchify/simply"
 )
 
 var (
@@ -13,7 +11,9 @@ var (
 	stringSink string
 )
 
-func TestUUID(t *testing.T) {
+func TestUUID_JSONRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	var (
 		ts  testStruct
 		nts testStruct
@@ -23,55 +23,97 @@ func TestUUID(t *testing.T) {
 
 	ts.UUID = makeUUID(6)
 
-	// Attempt to marshal the test struct
+	// marshal
 	if bs, err = json.Marshal(ts); err != nil {
-		t.Fatalf("Error marshaling: %v", err)
+		t.Fatalf("marshal: %v", err)
 	}
 
-	// Attempt to unmarshal the marshaled bytes
+	// unmarshal
 	if err = json.Unmarshal(bs, &nts); err != nil {
-		t.Fatalf("Error unmarshaling: %v", err)
+		t.Fatalf("unmarshal: %v", err)
 	}
 
-	// Ensure test struct matches new test struct
+	// compare
 	if ts != nts {
-		t.Fatalf("Invalid value, expected %v and received %v", ts, nts)
+		t.Fatalf("round trip mismatch: expected %+v, got %+v", ts, nts)
 	}
 }
 
-func TestUUID_String(t *testing.T) {
-	var (
-		id                     UUID
-		randomPrefix           string
-		expectedSuffix         string
-		expectedExtendedSuffix string
+func TestUUID_StringFormats(t *testing.T) {
+	t.Parallel()
+
+	id := makeUUID(6)
+
+	const (
+		expectedSuffix         = "-0600-00000000"
+		expectedExtendedSuffix = "-0600-000000000000"
 	)
 
-	expectedSuffix = "-0600-00000000"
-	expectedExtendedSuffix = "-0600-000000000000"
+	// Derive the random prefix based on the standard format suffix.
+	parts := strings.Split(id.String(), expectedSuffix)
+	if len(parts) != 2 {
+		t.Fatalf("unexpected UUID string format: %q (expected it to contain suffix %q exactly once)", id.String(), expectedSuffix)
+	}
+	randomPrefix := parts[0]
 
-	id = makeUUID(6)
-	randomPrefix = strings.Split(id.String(), expectedSuffix)[0]
+	tests := []struct {
+		name string
+		got  string
+		want string
+	}{
+		{
+			name: "standard UUID format",
+			got:  id.String(),
+			want: randomPrefix + expectedSuffix,
+		},
+		{
+			name: "extended (microsoft) UUID format",
+			got:  id.ExtendedString(),
+			want: randomPrefix + expectedExtendedSuffix,
+		},
+	}
 
-	test := simply.Target(id.String(), t, "Test standard UUID format")
-	result := test.Equals(randomPrefix + expectedSuffix)
-	test.Validate(result)
+	for _, tt := range tests {
+		tt := tt // capture
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	test = simply.Target(id.ExtendedString(), t, "Test microsoft UUID format")
-	result = test.Equals(randomPrefix + expectedExtendedSuffix)
-	test.Validate(result)
+			if tt.got != tt.want {
+				t.Fatalf("mismatch:\n  got:  %q\n  want: %q", tt.got, tt.want)
+			}
+		})
+	}
 }
 
 func TestUUID_IsZero(t *testing.T) {
-	var id UUID
-	if !id.IsZero() {
-		t.Fatal("received non-zero value when zero value was expected")
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		id   UUID
+		want bool
+	}{
+		{
+			name: "zero value is zero",
+			id:   UUID{},
+			want: true,
+		},
+		{
+			name: "Make() is non-zero",
+			id:   Make(),
+			want: false,
+		},
 	}
 
-	id = Make()
+	for _, tt := range tests {
+		tt := tt // capture
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	if id.IsZero() {
-		t.Fatal("received zero value when non-zero value was expected")
+			if got := tt.id.IsZero(); got != tt.want {
+				t.Fatalf("IsZero() mismatch: got %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -79,7 +121,6 @@ func BenchmarkUUID(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		uuidSink = Make()
 	}
-
 	b.ReportAllocs()
 }
 
@@ -89,7 +130,6 @@ func BenchmarkUUIDParallel(b *testing.B) {
 			uuidSink = Make()
 		}
 	})
-
 	b.ReportAllocs()
 }
 
@@ -98,7 +138,6 @@ func BenchmarkUUIDString(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		stringSink = u.String()
 	}
-
 	b.ReportAllocs()
 }
 
